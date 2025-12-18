@@ -1,16 +1,16 @@
-export interface GoogleFolder {
+export type GoogleFolder = {
   id: string;
   name: string;
   mimeType: string;
-}
+};
 
-export interface GoogleDoc {
+export type GoogleDoc = {
   id: string;
   name: string;
   webViewLink: string;
-}
+};
 
-export interface DriveFilesResponse {
+export type DriveFilesResponse = {
   files: GoogleFolder[];
   nextPageToken?: string;
-}
+};
