@@ -24,3 +24,8 @@ export type DrivesListResponse = {
   drives: SharedDrive[];
   nextPageToken?: string;
 };
+
+export type PaginatedResult<T> = {
+  items: T[];
+  nextPageToken?: string;
+};

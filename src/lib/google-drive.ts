@@ -2,6 +2,7 @@ import type {
   DriveFilesResponse,
   DrivesListResponse,
   GoogleFolder,
+  PaginatedResult,
   SharedDrive,
 } from "../types";
 import { getAccessToken } from "./google-auth";
@@ -39,13 +40,26 @@ export async function listFolders(query?: string): Promise<GoogleFolder[]> {
   return data.files ?? [];
 }
 
-export async function listSharedDrives(): Promise<SharedDrive[]> {
+export async function listSharedDrives(
+  pageToken?: string,
+  nameFilter?: string
+): Promise<PaginatedResult<SharedDrive>> {
   const accessToken = await getAccessToken();
 
   const params = new URLSearchParams({
     fields: "drives(id,name),nextPageToken",
     pageSize: "100",
   });
+
+  // Add page token if provided
+  if (pageToken) {
+    params.set("pageToken", pageToken);
+  }
+
+  // Add name filter if provided
+  if (nameFilter) {
+    params.set("q", `name contains '${nameFilter.replace(/'/g, "\\'")}'`);
+  }
 
   const response = await fetch(`${DRIVE_API_BASE}/drives?${params}`, {
     headers: {
@@ -59,16 +73,26 @@ export async function listSharedDrives(): Promise<SharedDrive[]> {
   }
 
   const data = (await response.json()) as DrivesListResponse;
-  return data.drives ?? [];
+  return {
+    items: data.drives ?? [],
+    nextPageToken: data.nextPageToken,
+  };
 }
 
 export async function listFoldersInParent(
   parentId = "root",
-  driveId?: string
-): Promise<GoogleFolder[]> {
+  driveId?: string,
+  pageToken?: string,
+  nameFilter?: string
+): Promise<PaginatedResult<GoogleFolder>> {
   const accessToken = await getAccessToken();
 
-  const q = `mimeType='application/vnd.google-apps.folder' and trashed=false and '${parentId}' in parents`;
+  let q = `mimeType='application/vnd.google-apps.folder' and trashed=false and '${parentId}' in parents`;
+
+  // Add name filter if provided
+  if (nameFilter) {
+    q += ` and name contains '${nameFilter.replace(/'/g, "\\'")}'`;
+  }
 
   const params = new URLSearchParams({
     q,
@@ -85,6 +109,11 @@ export async function listFoldersInParent(
     params.set("supportsAllDrives", "true");
   }
 
+  // Add page token if provided
+  if (pageToken) {
+    params.set("pageToken", pageToken);
+  }
+
   const response = await fetch(`${DRIVE_API_BASE}/files?${params}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -97,7 +126,10 @@ export async function listFoldersInParent(
   }
 
   const data = (await response.json()) as DriveFilesResponse;
-  return data.files ?? [];
+  return {
+    items: data.files ?? [],
+    nextPageToken: data.nextPageToken,
+  };
 }
 
 export async function getFolderDetails(

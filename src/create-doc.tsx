@@ -98,8 +98,12 @@ function FolderBrowser({
   driveId?: string;
 }) {
   const { push } = useNavigation();
-  const [folders, setFolders] = useState<GoogleFolder[]>([]);
+  const [allFolders, setAllFolders] = useState<GoogleFolder[]>([]);
+  const [filteredFolders, setFilteredFolders] = useState<GoogleFolder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [nextPageToken, setNextPageToken] = useState<string | undefined>();
+  const [searchText, setSearchText] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
 
   useEffect(() => {
     loadFolders();
@@ -108,8 +112,9 @@ function FolderBrowser({
   async function loadFolders() {
     setIsLoading(true);
     try {
-      const results = await listFoldersInParent(parentId, driveId);
-      setFolders(results);
+      const result = await listFoldersInParent(parentId, driveId);
+      setAllFolders(result.items);
+      setNextPageToken(result.nextPageToken);
     } catch (error) {
       console.error("Failed to load folders:", error);
       await showToast({
@@ -117,6 +122,69 @@ function FolderBrowser({
         title: "Failed to load folders",
         message: error instanceof Error ? error.message : "Unknown error",
       });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function loadMoreFolders() {
+    if (!nextPageToken || searchText) {
+      return;
+    }
+    try {
+      const result = await listFoldersInParent(
+        parentId,
+        driveId,
+        nextPageToken
+      );
+      setAllFolders((prev) => {
+        const existingIds = new Set(prev.map((f) => f.id));
+        const newFolders = result.items.filter((f) => !existingIds.has(f.id));
+        return [...prev, ...newFolders];
+      });
+      setNextPageToken(result.nextPageToken);
+    } catch (error) {
+      console.error("Failed to load more folders:", error);
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to load more folders",
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+
+  async function handleSearchTextChange(text: string) {
+    setSearchText(text);
+    if (!text.trim()) {
+      setFilteredFolders([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    setIsLoading(true);
+    try {
+      // Search via API for folders matching the filter within this parent
+      const result = await listFoldersInParent(
+        parentId,
+        driveId,
+        undefined,
+        text
+      );
+      // Combine with local matches (deduplicated)
+      const localMatches = allFolders.filter((f) =>
+        f.name.toLowerCase().includes(text.toLowerCase())
+      );
+      const apiIds = new Set(result.items.map((f) => f.id));
+      const uniqueLocalMatches = localMatches.filter((f) => !apiIds.has(f.id));
+      setFilteredFolders([...result.items, ...uniqueLocalMatches]);
+    } catch (error) {
+      console.error("Failed to search folders:", error);
+      // Fall back to local filtering on error
+      const localMatches = allFolders.filter((f) =>
+        f.name.toLowerCase().includes(text.toLowerCase())
+      );
+      setFilteredFolders(localMatches);
     } finally {
       setIsLoading(false);
     }
@@ -150,12 +218,25 @@ function FolderBrowser({
 
   // For shared drives, the root IS the drive itself
   const isAtDriveRoot = Boolean(driveId && parentId === driveId);
+  const folders = isSearching ? filteredFolders : allFolders;
 
   return (
     <List
+      filtering={false}
       isLoading={isLoading}
       navigationTitle={parentName}
-      searchBarPlaceholder="Filter folders..."
+      onSearchTextChange={handleSearchTextChange}
+      pagination={
+        isSearching
+          ? undefined
+          : {
+              hasMore: !!nextPageToken,
+              onLoadMore: loadMoreFolders,
+              pageSize: 100,
+            }
+      }
+      searchBarPlaceholder="Search folders..."
+      throttle
     >
       {parentId !== "root" && !isAtDriveRoot && (
         <List.Item
@@ -169,6 +250,7 @@ function FolderBrowser({
             </ActionPanel>
           }
           icon={Icon.Plus}
+          key="create-doc-here"
           subtitle="Create document in this folder"
           title={`Create Doc in "${parentName}"`}
         />
@@ -185,6 +267,7 @@ function FolderBrowser({
             </ActionPanel>
           }
           icon={Icon.Plus}
+          key="create-doc-drive-root"
           subtitle="Create document in drive root"
           title={`Create Doc in "${parentName}"`}
         />
@@ -232,8 +315,12 @@ function FolderBrowser({
 // Shared drives picker
 function SharedDrivePicker() {
   const { push } = useNavigation();
-  const [drives, setDrives] = useState<SharedDrive[]>([]);
+  const [allDrives, setAllDrives] = useState<SharedDrive[]>([]);
+  const [filteredDrives, setFilteredDrives] = useState<SharedDrive[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [nextPageToken, setNextPageToken] = useState<string | undefined>();
+  const [searchText, setSearchText] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
 
   useEffect(() => {
     loadDrives();
@@ -242,8 +329,9 @@ function SharedDrivePicker() {
   async function loadDrives() {
     setIsLoading(true);
     try {
-      const results = await listSharedDrives();
-      setDrives(results);
+      const result = await listSharedDrives();
+      setAllDrives(result.items);
+      setNextPageToken(result.nextPageToken);
     } catch (error) {
       console.error("Failed to load shared drives:", error);
       await showToast({
@@ -251,6 +339,60 @@ function SharedDrivePicker() {
         title: "Failed to load shared drives",
         message: error instanceof Error ? error.message : "Unknown error",
       });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function loadMoreDrives() {
+    if (!nextPageToken || searchText) {
+      return;
+    }
+    try {
+      const result = await listSharedDrives(nextPageToken);
+      setAllDrives((prev) => {
+        const existingIds = new Set(prev.map((d) => d.id));
+        const newDrives = result.items.filter((d) => !existingIds.has(d.id));
+        return [...prev, ...newDrives];
+      });
+      setNextPageToken(result.nextPageToken);
+    } catch (error) {
+      console.error("Failed to load more shared drives:", error);
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to load more shared drives",
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+
+  async function handleSearchTextChange(text: string) {
+    setSearchText(text);
+    if (!text.trim()) {
+      setFilteredDrives([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    setIsLoading(true);
+    try {
+      // Search via API for drives matching the filter
+      const result = await listSharedDrives(undefined, text);
+      // Combine with local matches (deduplicated)
+      const localMatches = allDrives.filter((d) =>
+        d.name.toLowerCase().includes(text.toLowerCase())
+      );
+      const apiIds = new Set(result.items.map((d) => d.id));
+      const uniqueLocalMatches = localMatches.filter((d) => !apiIds.has(d.id));
+      setFilteredDrives([...result.items, ...uniqueLocalMatches]);
+    } catch (error) {
+      console.error("Failed to search shared drives:", error);
+      // Fall back to local filtering on error
+      const localMatches = allDrives.filter((d) =>
+        d.name.toLowerCase().includes(text.toLowerCase())
+      );
+      setFilteredDrives(localMatches);
     } finally {
       setIsLoading(false);
     }
@@ -266,11 +408,25 @@ function SharedDrivePicker() {
     );
   }
 
+  const drives = isSearching ? filteredDrives : allDrives;
+
   return (
     <List
+      filtering={false}
       isLoading={isLoading}
       navigationTitle="Shared Drives"
-      searchBarPlaceholder="Filter shared drives..."
+      onSearchTextChange={handleSearchTextChange}
+      pagination={
+        isSearching
+          ? undefined
+          : {
+              hasMore: !!nextPageToken,
+              onLoadMore: loadMoreDrives,
+              pageSize: 100,
+            }
+      }
+      searchBarPlaceholder="Search shared drives..."
+      throttle
     >
       {drives.length === 0 && !isLoading ? (
         <List.EmptyView
