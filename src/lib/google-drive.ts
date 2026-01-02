@@ -1,4 +1,9 @@
-import type { DriveFilesResponse, GoogleFolder } from "../types";
+import type {
+  DriveFilesResponse,
+  DrivesListResponse,
+  GoogleFolder,
+  SharedDrive,
+} from "../types";
 import { getAccessToken } from "./google-auth";
 
 const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
@@ -34,8 +39,69 @@ export async function listFolders(query?: string): Promise<GoogleFolder[]> {
   return data.files ?? [];
 }
 
+export async function listSharedDrives(): Promise<SharedDrive[]> {
+  const accessToken = await getAccessToken();
+
+  const params = new URLSearchParams({
+    fields: "drives(id,name),nextPageToken",
+    pageSize: "100",
+  });
+
+  const response = await fetch(`${DRIVE_API_BASE}/drives?${params}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(`Failed to list shared drives: ${error}`);
+  }
+
+  const data = (await response.json()) as DrivesListResponse;
+  return data.drives ?? [];
+}
+
+export async function listFoldersInParent(
+  parentId = "root",
+  driveId?: string
+): Promise<GoogleFolder[]> {
+  const accessToken = await getAccessToken();
+
+  const q = `mimeType='application/vnd.google-apps.folder' and trashed=false and '${parentId}' in parents`;
+
+  const params = new URLSearchParams({
+    q,
+    fields: "files(id,name,mimeType),nextPageToken",
+    pageSize: "100",
+    orderBy: "name",
+  });
+
+  // Add shared drive parameters if driveId is provided
+  if (driveId) {
+    params.set("driveId", driveId);
+    params.set("corpora", "drive");
+    params.set("includeItemsFromAllDrives", "true");
+    params.set("supportsAllDrives", "true");
+  }
+
+  const response = await fetch(`${DRIVE_API_BASE}/files?${params}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(`Failed to list folders in parent: ${error}`);
+  }
+
+  const data = (await response.json()) as DriveFilesResponse;
+  return data.files ?? [];
+}
+
 export async function getFolderDetails(
-  folderId: string,
+  folderId: string
 ): Promise<GoogleFolder | null> {
   const accessToken = await getAccessToken();
 
@@ -49,7 +115,7 @@ export async function getFolderDetails(
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
-    },
+    }
   );
 
   if (!response.ok) {
@@ -64,7 +130,7 @@ export async function getFolderDetails(
 }
 
 export async function getFoldersByIds(
-  folderIds: string[],
+  folderIds: string[]
 ): Promise<GoogleFolder[]> {
   const folders: GoogleFolder[] = [];
 

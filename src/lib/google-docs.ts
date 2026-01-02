@@ -3,15 +3,15 @@ import { getAccessToken } from "./google-auth";
 
 const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
 
-interface CreateFileResponse {
+type CreateFileResponse = {
   id: string;
   name: string;
   webViewLink: string;
-}
+};
 
 export async function createDocument(
   title: string,
-  folderId: string,
+  folderId: string
 ): Promise<GoogleDoc> {
   const accessToken = await getAccessToken();
 
@@ -30,7 +30,7 @@ export async function createDocument(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(metadata),
-    },
+    }
   );
 
   if (!response.ok) {
